@@ -35,6 +35,7 @@ mod sealed {
   test,
   any(
     feature = "bls",
+    feature = "bls24",
     feature = "ecdsa",
     feature = "eddsa",
     feature = "mldsa",
@@ -54,6 +55,7 @@ macro_rules! lib_only {
 mod tests;
 
 pub mod bls;
+pub mod bls24;
 pub mod dh;
 pub mod ecdsa;
 pub mod eddsa;
