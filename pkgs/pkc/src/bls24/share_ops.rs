@@ -219,7 +219,7 @@ impl Bls24SecretKey {
     let mut coeffs = Zeroizing::new(Vec::with_capacity(threshold));
     coeffs.push(*self.0.as_scalar());
     for _ in 1..threshold {
-      coeffs.push(*Self::generate(rng).0.as_scalar());
+      coeffs.push(B24509Scalar::random(&mut *rng));
     }
     let mut shares = Vec::with_capacity(ids.len());
     for (id, x) in ids.iter().zip(&xs) {
@@ -417,8 +417,10 @@ impl From<ThresholdError> for Bls24Error {
 #[expect(clippy::unwrap_used, reason = "test code")]
 mod tests {
   use super::*;
+  use crate::bls24::BLS24_SK_LEN;
   use crate::tests::bls24::{make_id, small_scalar, SEEDS};
 
+  use dash_dev::rng::ReplayRng;
   use getrandom::SysRng;
   use rand_core::UnwrapErr;
   use rstest::rstest;
@@ -471,6 +473,20 @@ mod tests {
       assert_eq!(Bls24Signature::recover_shares(&digests), Ok(sk.sign_digest(&[7; 32])));
     }
     assert_ne!(Bls24SecretKey::recover_shares(&[&shares[0], &shares[1]]).unwrap(), sk);
+  }
+
+  /// Each coefficient reads a wide draw, so a change in its last random byte
+  /// moves every share.
+  #[rstest]
+  fn split_draws_coefficients_from_the_whole_field() {
+    let sk = Bls24SecretKey::from_ikm(&SEEDS[0]).unwrap();
+    let mut draw = [7; BLS24_SK_LEN + 16];
+    let first = sk.split(2, &ids(2), &mut ReplayRng(&draw)).unwrap();
+    draw[BLS24_SK_LEN + 15] ^= 1;
+    let second = sk.split(2, &ids(2), &mut ReplayRng(&draw)).unwrap();
+    for (a, b) in first.iter().zip(&second) {
+      assert_ne!(a.secret_key(), b.secret_key());
+    }
   }
 
   /// A threshold below two hands out the key, and one above the id count
