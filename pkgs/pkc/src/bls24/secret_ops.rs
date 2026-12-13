@@ -21,6 +21,7 @@ use dash_types::dlgt_scodec;
 #[cfg(feature = "codec")]
 use dash_types::type_id::TypeId;
 use dash_types::{qtypestr, type_cvrt};
+use ff::Field;
 use rand_core::CryptoRng;
 use subtle::ConstantTimeEq;
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
@@ -99,6 +100,20 @@ impl Bls24SecretKey {
   /// Sign an arbitrary-length message, hashed to the curve.
   pub fn sign_message(&self, msg: &[u8]) -> Bls24Signature {
     Bls24Signature(self.0.sign(msg))
+  }
+
+  /// The scalar of this key, for combining with other keys.
+  ///
+  /// # Errors
+  ///
+  /// Returns `InvalidSecretKey` when this key was wiped, so its scalar is
+  /// zero.
+  pub(crate) fn live_scalar(&self) -> Result<&B24509Scalar, Bls24Error> {
+    let scalar = self.0.as_scalar();
+    if bool::from(scalar.is_zero()) {
+      return Err(Bls24Error::InvalidSecretKey);
+    }
+    Ok(scalar)
   }
 
   /// Compute a DH shared key, `self * peer_pk`.

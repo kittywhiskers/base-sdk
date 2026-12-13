@@ -25,18 +25,17 @@ impl Bls24SecretKey {
   /// # Errors
   ///
   /// Returns `EmptyAggregation` when no keys are given, or `InvalidSecretKey`
-  /// when the sum is zero.
+  /// when a key was wiped or the sum is zero.
   pub fn aggregate(keys: &[&Self]) -> Result<Self, Bls24Error> {
     let (first, rest) = keys.split_first().ok_or(Bls24Error::EmptyAggregation)?;
     wiped(|| {
-      let mut sum = Zeroizing::new(*first.0.as_scalar());
+      let mut sum = Zeroizing::new(*first.live_scalar()?);
       for key in rest {
-        sum.add_assign(key.0.as_scalar());
+        sum.add_assign(key.live_scalar()?);
       }
-      B24509SecretKey::from_scalar(&sum)
+      B24509SecretKey::from_scalar(&sum).map_err(|_| Bls24Error::InvalidSecretKey)
     })
     .map(Self)
-    .map_err(|_| Bls24Error::InvalidSecretKey)
   }
 }
 
@@ -168,6 +167,7 @@ mod tests {
   use crate::tests::bls24::SEEDS;
 
   use rstest::rstest;
+  use zeroize::Zeroize;
 
   fn keys() -> Vec<Bls24SecretKey> {
     SEEDS
@@ -218,6 +218,21 @@ mod tests {
       Err(Bls24Error::InvalidSignature)
     );
     assert_eq!(sig.sub_insecure(&sig), Err(Bls24Error::InvalidSignature));
+  }
+
+  /// A wiped key adds nothing, so a sum with one would hand out the rest.
+  #[rstest]
+  fn aggregate_refuses_a_wiped_key() {
+    let [live, other, _] = SEEDS.map(|seed| Bls24SecretKey::from_ikm(&seed).unwrap());
+    let mut wiped = other.clone();
+    wiped.zeroize();
+    assert!(Bls24SecretKey::aggregate(&[&live, &other]).is_ok());
+    for keys in [[&live, &wiped], [&wiped, &live]] {
+      assert_eq!(
+        Bls24SecretKey::aggregate(&keys).err(),
+        Some(Bls24Error::InvalidSecretKey)
+      );
+    }
   }
 
   /// Each message must pair with its own key, and messages may repeat.

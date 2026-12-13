@@ -147,8 +147,8 @@ impl Bls24SecretKey {
   ///
   /// Returns `InvalidThreshold` if `threshold` is below 2, exceeds id count
   /// or no ids are supplied, `ZeroScalar` if any id is zero,
-  /// `DuplicateShareId` if two ids are equal, or `InvalidSecretKey` if a
-  /// share is zero.
+  /// `DuplicateShareId` if two ids are equal, or `InvalidSecretKey` if this
+  /// key was wiped or a share is zero.
   pub fn split(
     &self,
     threshold: usize,
@@ -161,7 +161,7 @@ impl Bls24SecretKey {
     let xs = id_scalars(ids)?;
     wiped(|| {
       let mut coeffs = Zeroizing::new(Vec::with_capacity(threshold));
-      coeffs.push(*self.0.as_scalar());
+      coeffs.push(*self.live_scalar()?);
       for _ in 1..threshold {
         coeffs.push(B24509Scalar::random(&mut *rng));
       }
@@ -179,15 +179,18 @@ impl Bls24SecretKey {
   /// # Errors
   ///
   /// Returns `InsufficientCoefficients` when fewer than two master keys are
-  /// given, `ZeroScalar` on the id zero, or `InvalidSecretKey` when the
-  /// result is zero.
+  /// given, `ZeroScalar` on the id zero, or `InvalidSecretKey` when a master
+  /// key was wiped or the result is zero.
   pub fn derive_share(master_sks: &[&Self], id: &BlsShareId) -> Result<Self, Bls24Error> {
     if master_sks.len() < 2 {
       return Err(Bls24Error::InsufficientCoefficients);
     }
     let x = id_scalar(id)?;
     wiped(|| {
-      let coeffs: Zeroizing<Vec<_>> = Zeroizing::new(master_sks.iter().map(|sk| *sk.0.as_scalar()).collect());
+      let mut coeffs = Zeroizing::new(Vec::with_capacity(master_sks.len()));
+      for sk in master_sks {
+        coeffs.push(*sk.live_scalar()?);
+      }
       scalar_key(&coeffs, &x)
     })
   }
@@ -203,7 +206,7 @@ impl Bls24SecretKey {
   ///
   /// Returns `InsufficientShares` if fewer than 2 shares are provided,
   /// `ZeroScalar`/`DuplicateShareId` on bad ids, or `InvalidSecretKey`
-  /// when the recovered scalar is zero.
+  /// when a share was wiped or the recovered scalar is zero.
   pub fn recover_shares(shares: &[&Bls24SkShare]) -> Result<Self, Bls24Error> {
     if shares.len() < 2 {
       return Err(Bls24Error::InsufficientShares);
@@ -211,7 +214,10 @@ impl Bls24SecretKey {
     let ids: Vec<BlsShareId> = shares.iter().map(|share| share.id).collect();
     let xs = id_scalars(&ids)?;
     wiped(|| {
-      let ys: Zeroizing<Vec<_>> = Zeroizing::new(shares.iter().map(|share| *share.sk.0.as_scalar()).collect());
+      let mut ys = Zeroizing::new(Vec::with_capacity(shares.len()));
+      for share in shares {
+        ys.push(*share.sk.live_scalar()?);
+      }
       let secret = Zeroizing::new(threshold::interpolate_scalar(&xs, &ys)?);
       B24509SecretKey::from_scalar(&secret).map_err(|_| Bls24Error::InvalidSecretKey)
     })
@@ -367,6 +373,7 @@ mod tests {
   use getrandom::SysRng;
   use rand_core::UnwrapErr;
   use rstest::rstest;
+  use zeroize::Zeroize;
 
   fn ids(n: u32) -> Vec<BlsShareId> {
     (1..=n).map(make_id).collect()
@@ -503,6 +510,35 @@ mod tests {
     assert_eq!(
       Bls24PublicKey::derive_share(&vvec_refs, &make_id(0)),
       Err(Bls24Error::ZeroScalar)
+    );
+  }
+
+  /// A wiped key is a zero coefficient, which would leak the live master key
+  /// at id 1, or split into shares that recover no key.
+  #[rstest]
+  fn wiped_keys_refused() {
+    let master = master();
+    let mut wiped = master[1].clone();
+    wiped.zeroize();
+    let id = make_id(1);
+    let live = Bls24SecretKey::derive_share(&[&master[0], &master[1]], &id).unwrap();
+    assert_ne!(live, master[0]);
+    for master_sks in [[&master[0], &wiped], [&wiped, &master[0]]] {
+      assert_eq!(
+        Bls24SecretKey::derive_share(&master_sks, &id).err(),
+        Some(Bls24Error::InvalidSecretKey)
+      );
+    }
+    let rng = &mut UnwrapErr(SysRng);
+    assert_eq!(master[0].split(2, &ids(2), rng).map(|shares| shares.len()), Ok(2));
+    assert_eq!(wiped.split(2, &ids(2), rng).err(), Some(Bls24Error::InvalidSecretKey));
+    let shares = [
+      Bls24SkShare::new(make_id(1), master[0].clone()),
+      Bls24SkShare::new(make_id(2), wiped),
+    ];
+    assert_eq!(
+      Bls24SecretKey::recover_shares(&[&shares[0], &shares[1]]).err(),
+      Some(Bls24Error::InvalidSecretKey)
     );
   }
 
