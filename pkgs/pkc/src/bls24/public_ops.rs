@@ -20,13 +20,12 @@ use hex_conservative::DisplayHex;
 
 use core::any::type_name;
 use core::fmt::{Debug, Formatter, Result as FmtResult};
-use core::hash::{Hash, Hasher};
 
 /// A BLS24-509 public key (256-byte compressed G2 point).
 #[cfg_attr(feature = "codec", derive(TypeId))]
 #[cfg_attr(feature = "serde", derive(::serde::Serialize, ::serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(into = "Bls24PkBytes", try_from = "Bls24PkBytes"))]
-#[cfg_attr(feature = "serde", serde(bound(serialize = "", deserialize = "")))]
+#[derive(Clone, Copy, Eq, Hash, PartialEq)]
 pub struct Bls24PublicKey(pub(crate) B24509PublicKey);
 
 #[cfg(feature = "codec")]
@@ -68,32 +67,10 @@ impl Bls24PublicKey {
   }
 }
 
-impl Clone for Bls24PublicKey {
-  fn clone(&self) -> Self {
-    *self
-  }
-}
-
-impl Copy for Bls24PublicKey {}
-
 impl Debug for Bls24PublicKey {
   fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
     qtypestr(f, type_name::<Self>())?;
     write!(f, "({})", self.to_bytes().as_hex())
-  }
-}
-
-impl Eq for Bls24PublicKey {}
-
-impl Hash for Bls24PublicKey {
-  fn hash<H: Hasher>(&self, state: &mut H) {
-    self.0.hash(state);
-  }
-}
-
-impl PartialEq for Bls24PublicKey {
-  fn eq(&self, other: &Self) -> bool {
-    self.0 == other.0
   }
 }
 

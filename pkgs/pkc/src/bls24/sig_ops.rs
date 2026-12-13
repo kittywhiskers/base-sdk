@@ -20,13 +20,12 @@ use dash_types::{qtypestr, type_cvrt};
 use hex_conservative::DisplayHex;
 
 use core::fmt::{Debug, Formatter, Result as FmtResult};
-use core::hash::{Hash, Hasher};
 
 /// A BLS24-509 signature (64-byte compressed G1 point).
 #[cfg_attr(feature = "codec", derive(TypeId))]
 #[cfg_attr(feature = "serde", derive(::serde::Serialize, ::serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(into = "Bls24SigBytes", try_from = "Bls24SigBytes"))]
-#[cfg_attr(feature = "serde", serde(bound(serialize = "", deserialize = "")))]
+#[derive(Clone, Copy, Eq, Hash, PartialEq)]
 pub struct Bls24Signature(pub(crate) B24509Signature);
 
 #[cfg(feature = "codec")]
@@ -50,32 +49,10 @@ impl Bls24Signature {
   }
 }
 
-impl Clone for Bls24Signature {
-  fn clone(&self) -> Self {
-    *self
-  }
-}
-
-impl Copy for Bls24Signature {}
-
 impl Debug for Bls24Signature {
   fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
     qtypestr(f, core::any::type_name::<Self>())?;
     write!(f, "({})", self.to_bytes().as_hex())
-  }
-}
-
-impl PartialEq for Bls24Signature {
-  fn eq(&self, other: &Self) -> bool {
-    self.0 == other.0
-  }
-}
-
-impl Eq for Bls24Signature {}
-
-impl Hash for Bls24Signature {
-  fn hash<H: Hasher>(&self, state: &mut H) {
-    self.0.hash(state);
   }
 }
 

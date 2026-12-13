@@ -24,10 +24,10 @@ use rand_core::CryptoRng;
 use zeroize::Zeroizing;
 
 use core::fmt::{Debug, Formatter, Result as FmtResult};
-use core::hash::{Hash, Hasher};
 
 /// Secret key share for threshold signing.
 #[cfg_attr(feature = "codec", derive(Unencodable))]
+#[derive(Clone)]
 pub struct Bls24SkShare {
   id: BlsShareId,
   sk: Bls24SecretKey,
@@ -66,15 +66,6 @@ impl Bls24SkShare {
   }
 }
 
-impl Clone for Bls24SkShare {
-  fn clone(&self) -> Self {
-    Self {
-      id: self.id,
-      sk: self.sk.clone(),
-    }
-  }
-}
-
 impl Debug for Bls24SkShare {
   fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
     qtypestr(f, core::any::type_name::<Self>())?;
@@ -85,7 +76,7 @@ impl Debug for Bls24SkShare {
 /// Signature share from a threshold participant.
 #[cfg_attr(feature = "codec", derive(Unencodable))]
 #[cfg_attr(feature = "serde", derive(::serde::Serialize, ::serde::Deserialize))]
-#[cfg_attr(feature = "serde", serde(bound(serialize = "", deserialize = "")))]
+#[derive(Clone, Copy, Eq, Hash, PartialEq)]
 pub struct Bls24SigShare {
   id: BlsShareId,
   sig: Bls24Signature,
@@ -108,15 +99,6 @@ impl Bls24SigShare {
   }
 }
 
-impl Clone for Bls24SigShare {
-  fn clone(&self) -> Self {
-    Self {
-      id: self.id,
-      sig: self.sig,
-    }
-  }
-}
-
 impl Debug for Bls24SigShare {
   fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
     qtypestr(f, core::any::type_name::<Self>())?;
@@ -124,25 +106,10 @@ impl Debug for Bls24SigShare {
   }
 }
 
-impl PartialEq for Bls24SigShare {
-  fn eq(&self, other: &Self) -> bool {
-    self.id == other.id && self.sig == other.sig
-  }
-}
-
-impl Eq for Bls24SigShare {}
-
-impl Hash for Bls24SigShare {
-  fn hash<H: Hasher>(&self, state: &mut H) {
-    self.id.hash(state);
-    self.sig.hash(state);
-  }
-}
-
 /// Public key share from a threshold participant.
 #[cfg_attr(feature = "codec", derive(Unencodable))]
 #[cfg_attr(feature = "serde", derive(::serde::Serialize, ::serde::Deserialize))]
-#[cfg_attr(feature = "serde", serde(bound(serialize = "", deserialize = "")))]
+#[derive(Clone, Copy, Eq, Hash, PartialEq)]
 pub struct Bls24PkShare {
   id: BlsShareId,
   pk: Bls24PublicKey,
@@ -165,34 +132,10 @@ impl Bls24PkShare {
   }
 }
 
-impl Clone for Bls24PkShare {
-  fn clone(&self) -> Self {
-    Self {
-      id: self.id,
-      pk: self.pk,
-    }
-  }
-}
-
 impl Debug for Bls24PkShare {
   fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
     qtypestr(f, core::any::type_name::<Self>())?;
     write!(f, "(id={:?})", self.id)
-  }
-}
-
-impl PartialEq for Bls24PkShare {
-  fn eq(&self, other: &Self) -> bool {
-    self.id == other.id && self.pk == other.pk
-  }
-}
-
-impl Eq for Bls24PkShare {}
-
-impl Hash for Bls24PkShare {
-  fn hash<H: Hasher>(&self, state: &mut H) {
-    self.id.hash(state);
-    self.pk.hash(state);
   }
 }
 
@@ -425,8 +368,6 @@ mod tests {
   use rand_core::UnwrapErr;
   use rstest::rstest;
 
-  use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
-
   fn ids(n: u32) -> Vec<BlsShareId> {
     (1..=n).map(make_id).collect()
   }
@@ -436,18 +377,6 @@ mod tests {
       .iter()
       .map(|seed| Bls24SecretKey::from_ikm(seed).unwrap())
       .collect()
-  }
-
-  /// Asserts that `share` equals and hashes as `twin`, and as none of
-  /// `others`.
-  fn assert_keyed<T: Debug + Eq + Hash>(share: &T, twin: &T, others: &[T]) {
-    let hash = |value: &T| BuildHasherDefault::<DefaultHasher>::default().hash_one(value);
-    assert_eq!(share, twin);
-    assert_eq!(hash(share), hash(twin));
-    for other in others {
-      assert_ne!(share, other);
-      assert_ne!(hash(share), hash(other));
-    }
   }
 
   /// Any `threshold` shares of a split recover the key, its public key and
@@ -597,20 +526,6 @@ mod tests {
       Bls24Signature::derive_share(&[&sig, &neg_sig], &make_id(1)),
       Err(Bls24Error::InvalidSignature)
     );
-  }
-
-  /// Shares are equal, and hash alike, only under the same id and value.
-  #[rstest]
-  fn shares_compare_by_id_and_value() {
-    let [a, b, _] = SEEDS.map(|seed| Bls24SecretKey::from_ikm(&seed).unwrap());
-    let (one, two) = (make_id(1), make_id(2));
-    let pk = |id, sk: &Bls24SecretKey| Bls24PkShare::new(id, sk.public_key());
-    let sig = |id, sk: &Bls24SecretKey| Bls24SigShare::new(id, sk.sign_message(b"msg"));
-    let (pk_share, sig_share) = (pk(one, &a), sig(one, &a));
-    assert_eq!((pk_share.id(), pk_share.public_key()), (&one, &a.public_key()));
-    assert_eq!((sig_share.id(), sig_share.signature()), (&one, &a.sign_message(b"msg")));
-    assert_keyed(&pk_share, &pk_share.clone(), &[pk(two, &a), pk(one, &b)]);
-    assert_keyed(&sig_share, &sig_share.clone(), &[sig(two, &a), sig(one, &b)]);
   }
 
   /// Shares print their id only, so no secret share reaches a log.

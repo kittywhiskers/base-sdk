@@ -29,6 +29,7 @@ use core::fmt::{Debug, Formatter, Result as FmtResult};
 
 /// A BLS24-509 secret key (52-byte scalar).
 #[cfg_attr(feature = "codec", derive(TypeId))]
+#[derive(Clone)]
 pub struct Bls24SecretKey(pub(crate) B24509SecretKey);
 
 #[cfg(feature = "codec")]
@@ -111,12 +112,6 @@ impl Bls24SecretKey {
       (!point.is_infinity()).then(|| Bls24Shared::from_bytes(point.encode().into()))
     })
     .ok_or(Bls24Error::InvalidSecretKey)
-  }
-}
-
-impl Clone for Bls24SecretKey {
-  fn clone(&self) -> Self {
-    Self(self.0.clone())
   }
 }
 
