@@ -186,7 +186,9 @@ pub(crate) fn decrypt_gcm_hkdfsha256(
 mod tests {
   use super::*;
 
+  use dash_dev::rng::SeededRng;
   use dash_dev::{vec_from_hex, Corpus, WycheExpected};
+  use rand_core::Rng;
   use rstest::rstest;
   use serde::Deserialize;
 
@@ -209,10 +211,10 @@ mod tests {
   }
 
   fn key_and_iv() -> ([u8; AES_KEY_LEN], [u8; AES_BLOCK_LEN]) {
-    let mut key = [0u8; AES_KEY_LEN];
-    let mut iv = [0u8; AES_BLOCK_LEN];
-    getrandom::fill(&mut key).unwrap();
-    getrandom::fill(&mut iv).unwrap();
+    let (mut key, mut iv) = ([0u8; AES_KEY_LEN], [0u8; AES_BLOCK_LEN]);
+    let mut rng = SeededRng(1);
+    rng.fill_bytes(&mut key);
+    rng.fill_bytes(&mut iv);
     (key, iv)
   }
 
