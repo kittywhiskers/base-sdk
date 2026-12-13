@@ -67,7 +67,7 @@ predicate shapeGap(TypeItem lacks, string role, string name, string arm) {
     lacking != arm and
     publicMethod(offers, name) and
     not publicMethod(lacks, name) and
-    not armOnly(arm, role, name) and
+    not (armOnly(arm, role, name) and not armOnly(lacking, role, name)) and
     not armLacks(lacking, role, name)
   )
 }
