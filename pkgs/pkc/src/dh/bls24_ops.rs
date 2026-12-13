@@ -120,9 +120,14 @@ impl Bls24EsEnvelope {
   ///
   /// # Errors
   ///
-  /// Returns `EnvelopeTooLarge` when the envelope would encode to more than
+  /// Returns `InvalidCiphertextLength` when the ciphertext is shorter than a
+  /// [`BLS24_TAG_LEN`]-byte tag, and `EnvelopeTooLarge` when the envelope
+  /// would encode to more than
   /// [`BLS24_MAX_ENVELOPE_LEN`](super::BLS24_MAX_ENVELOPE_LEN) bytes.
   pub fn new(ephemeral_pk: Bls24PublicKey, ciphertext: Vec<u8>) -> Result<Self, Bls24Error> {
+    if ciphertext.len() < BLS24_TAG_LEN {
+      return Err(Bls24Error::InvalidCiphertextLength);
+    }
     check_envelope(ciphertext.len())?;
     Ok(Self {
       ephemeral_pk,
@@ -195,11 +200,16 @@ impl Bls24EsMultiEnvelope {
   /// # Errors
   ///
   /// Returns `IndexTooLarge` when there are more recipients than
-  /// [`BLS24_MAX_MULTI_RECIPIENTS`], and `EnvelopeTooLarge` when the envelope
+  /// [`BLS24_MAX_MULTI_RECIPIENTS`], `EnvelopeTooLarge` when the envelope
   /// would encode to more than
-  /// [`BLS24_MAX_ENVELOPE_LEN`](super::BLS24_MAX_ENVELOPE_LEN) bytes.
+  /// [`BLS24_MAX_ENVELOPE_LEN`](super::BLS24_MAX_ENVELOPE_LEN) bytes, and
+  /// `InvalidCiphertextLength` when a ciphertext is shorter than a
+  /// [`BLS24_TAG_LEN`]-byte tag.
   pub fn new(ephemeral_pk: Bls24PublicKey, ciphertexts: Vec<Vec<u8>>) -> Result<Self, Bls24Error> {
     check_multi_envelope(ciphertexts.iter().map(Vec::len))?;
+    if ciphertexts.iter().any(|ciphertext| ciphertext.len() < BLS24_TAG_LEN) {
+      return Err(Bls24Error::InvalidCiphertextLength);
+    }
     Ok(Self {
       ephemeral_pk,
       ciphertexts,
@@ -500,7 +510,21 @@ mod tests {
   #[case::past_bound(BLS24_MAX_MULTI_RECIPIENTS + 1, false)]
   fn multi_holds_at_most_the_bound(#[case] count: usize, #[case] accepted: bool) {
     let pk = keys()[0].public_key();
-    assert_eq!(Bls24EsMultiEnvelope::new(pk, vec![Vec::new(); count]).is_ok(), accepted);
+    let ciphertexts = vec![vec![0; BLS24_TAG_LEN]; count];
+    assert_eq!(Bls24EsMultiEnvelope::new(pk, ciphertexts).is_ok(), accepted);
+  }
+
+  /// A ciphertext shorter than its tag holds no message, so neither envelope
+  /// takes one.
+  #[rstest]
+  #[case::empty(0, Some(Bls24Error::InvalidCiphertextLength))]
+  #[case::short(BLS24_TAG_LEN - 1, Some(Bls24Error::InvalidCiphertextLength))]
+  #[case::tag(BLS24_TAG_LEN, None)]
+  fn envelopes_need_a_tag(#[case] len: usize, #[case] fault: Option<Bls24Error>) {
+    let pk = keys()[0].public_key();
+    assert_eq!(Bls24EsEnvelope::new(pk, vec![0; len]).err(), fault);
+    let ciphertexts = vec![vec![0; BLS24_TAG_LEN], vec![0; len]];
+    assert_eq!(Bls24EsMultiEnvelope::new(pk, ciphertexts).err(), fault);
   }
 
   #[rstest]
