@@ -159,16 +159,18 @@ impl Bls24SecretKey {
       return Err(Bls24Error::InvalidThreshold);
     }
     let xs = id_scalars(ids)?;
-    let mut coeffs = Zeroizing::new(Vec::with_capacity(threshold));
-    coeffs.push(*self.0.as_scalar());
-    for _ in 1..threshold {
-      coeffs.push(B24509Scalar::random(&mut *rng));
-    }
-    let mut shares = Vec::with_capacity(ids.len());
-    for (id, x) in ids.iter().zip(&xs) {
-      shares.push(Bls24SkShare::new(*id, scalar_key(&coeffs, x)?));
-    }
-    Ok(shares)
+    wiped(|| {
+      let mut coeffs = Zeroizing::new(Vec::with_capacity(threshold));
+      coeffs.push(*self.0.as_scalar());
+      for _ in 1..threshold {
+        coeffs.push(B24509Scalar::random(&mut *rng));
+      }
+      let mut shares = Vec::with_capacity(ids.len());
+      for (id, x) in ids.iter().zip(&xs) {
+        shares.push(Bls24SkShare::new(*id, scalar_key(&coeffs, x)?));
+      }
+      Ok(shares)
+    })
   }
 
   /// Derive a secret key share by evaluating the master secret polynomial at
@@ -184,11 +186,10 @@ impl Bls24SecretKey {
       return Err(Bls24Error::InsufficientCoefficients);
     }
     let x = id_scalar(id)?;
-    let mut coeffs = Zeroizing::new(Vec::with_capacity(master_sks.len()));
-    for sk in master_sks {
-      coeffs.push(*sk.0.as_scalar());
-    }
-    scalar_key(&coeffs, &x)
+    wiped(|| {
+      let coeffs: Zeroizing<Vec<_>> = Zeroizing::new(master_sks.iter().map(|sk| *sk.0.as_scalar()).collect());
+      scalar_key(&coeffs, &x)
+    })
   }
 
   /// Recover the master secret key from threshold secret key shares via
@@ -209,11 +210,8 @@ impl Bls24SecretKey {
     }
     let ids: Vec<BlsShareId> = shares.iter().map(|share| share.id).collect();
     let xs = id_scalars(&ids)?;
-    let mut ys = Zeroizing::new(Vec::with_capacity(shares.len()));
-    for share in shares {
-      ys.push(*share.sk.0.as_scalar());
-    }
     wiped(|| {
+      let ys: Zeroizing<Vec<_>> = Zeroizing::new(shares.iter().map(|share| *share.sk.0.as_scalar()).collect());
       let secret = Zeroizing::new(threshold::interpolate_scalar(&xs, &ys)?);
       B24509SecretKey::from_scalar(&secret).map_err(|_| Bls24Error::InvalidSecretKey)
     })
@@ -309,11 +307,13 @@ impl Bls24Signature {
 
 /// The key of the polynomial of `coeffs`, lowest first, at `x`.
 ///
+/// Its products stay on the stack, so callers run it under [`wiped`].
+///
 /// # Errors
 ///
 /// Returns `InvalidSecretKey` when the value is zero.
 fn scalar_key(coeffs: &[B24509Scalar], x: &B24509Scalar) -> Result<Bls24SecretKey, Bls24Error> {
-  wiped(|| B24509SecretKey::from_scalar(&Zeroizing::new(threshold::eval_poly_scalar(coeffs, x))))
+  B24509SecretKey::from_scalar(&Zeroizing::new(threshold::eval_poly_scalar(coeffs, x)))
     .map(Bls24SecretKey)
     .map_err(|_| Bls24Error::InvalidSecretKey)
 }
