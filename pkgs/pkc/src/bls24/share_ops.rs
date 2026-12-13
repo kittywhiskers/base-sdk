@@ -76,7 +76,7 @@ impl Debug for Bls24SkShare {
 /// Signature share from a threshold participant.
 #[cfg_attr(feature = "codec", derive(Unencodable))]
 #[cfg_attr(feature = "serde", derive(::serde::Serialize, ::serde::Deserialize))]
-#[derive(Clone, Copy, Eq, Hash, PartialEq)]
+#[derive(Clone, Eq, Hash, PartialEq)]
 pub struct Bls24SigShare {
   id: BlsShareId,
   sig: Bls24Signature,
@@ -109,7 +109,7 @@ impl Debug for Bls24SigShare {
 /// Public key share from a threshold participant.
 #[cfg_attr(feature = "codec", derive(Unencodable))]
 #[cfg_attr(feature = "serde", derive(::serde::Serialize, ::serde::Deserialize))]
-#[derive(Clone, Copy, Eq, Hash, PartialEq)]
+#[derive(Clone, Eq, Hash, PartialEq)]
 pub struct Bls24PkShare {
   id: BlsShareId,
   pk: Bls24PublicKey,
